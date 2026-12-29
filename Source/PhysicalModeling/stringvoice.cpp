@@ -12,6 +12,8 @@ void StringVoice::Init(float sample_rate)
     string_.Init(sample_rate_);
     dust_.Init();
     remaining_noise_samples_ = 0;
+    trig_                    = false;
+    dirty_                   = true;
 
     SetSustain(false);
     SetFreq(440.f);
@@ -28,6 +30,7 @@ void StringVoice::Reset()
 
 void StringVoice::SetSustain(bool sustain)
 {
+    dirty_ |= sustain != sustain_;
     sustain_ = sustain;
 }
 
@@ -41,11 +44,13 @@ void StringVoice::SetFreq(float freq)
     string_.SetFreq(freq);
     f0_ = freq / sample_rate_;
     f0_ = fclamp(f0_, 0.f, .25f);
+    dirty_ = true;
 }
 
 void StringVoice::SetAccent(float accent)
 {
     accent_ = fclamp(accent, 0.f, 1.f);
+    dirty_  = true;
 }
 
 void StringVoice::SetStructure(float structure)
@@ -62,11 +67,13 @@ void StringVoice::SetBrightness(float brightness)
 {
     brightness_ = fclamp(brightness, 0.f, 1.f);
     density_    = brightness_ * brightness_;
+    dirty_      = true;
 }
 
 void StringVoice::SetDamping(float damping)
 {
     damping_ = fclamp(damping, 0.f, 1.f);
+    dirty_   = true;
 }
 
 float StringVoice::GetAux()
@@ -76,49 +83,43 @@ float StringVoice::GetAux()
 
 float StringVoice::Process(bool trigger)
 {
-    const float brightness = brightness_ + .25 * accent_ * (1.f - brightness_);
-    const float damping    = damping_ + .25 * accent_ * (1.f - damping_);
-
-    // Synthesize excitation signal.
-    if(trigger || trig_ || sustain_)
+    const bool changed = dirty_;
+    if(dirty_)
     {
-        trig_              = false;
-        const float range  = 72.0f;
-        const float f      = 4.0f * f0_;
-        const float cutoff = fmin(
-            f
-                * powf(2.f,
-                       kOneTwelfth * (brightness * (2.0f - brightness) - 0.5f)
-                           * range),
-            0.499f);
-        const float q            = sustain_ ? 1.0f : 0.5f;
-        remaining_noise_samples_ = static_cast<size_t>(1.0f / f0_);
-        excitation_filter_.SetFreq(cutoff * sample_rate_);
-        excitation_filter_.SetRes(q);
+        dirty_ = false;
+        bright_ = brightness_ + .25f * accent_ * (1.f - brightness_);
+        string_.SetBrightness(bright_);
+        string_.SetDamping(damping_ + .25f * accent_ * (1.f - damping_));
+
+        const float dust_f = 0.00005f + 0.99995f * density_ * density_;
+        dust_.SetDensity(dust_f);
+        dust_gain_ = (8.0f - dust_f * 6.0f) * accent_;
     }
 
+    // Synthesize excitation signal.
+    if(trigger || trig_ || (sustain_ && changed))
+    {
+        trig_ = false;
+        const float cutoff
+            = 4.0f * f0_
+              * FastExp2(6.0f * (bright_ * (2.0f - bright_) - 0.5f));
+        excitation_filter_.SetNormalized(cutoff, sustain_ ? 1.0f : 0.5f);
+        remaining_noise_samples_
+            = static_cast<size_t>(1.0f / fmax(f0_, 1.0e-6f));
+    }
     float temp = 0.f;
 
     if(sustain_)
     {
-        const float dust_f = 0.00005f + 0.99995f * density_ * density_;
-        dust_.SetDensity(dust_f);
-        temp = dust_.Process() * (8.0f - dust_f * 6.0f) * accent_;
+        temp = dust_.Process() * dust_gain_;
     }
     else if(remaining_noise_samples_)
     {
-        temp = 2.0f * rand() * kRandFrac - 1.0f;
+        temp = 2.0f * FastRand() * kRandFrac - 1.0f;
         remaining_noise_samples_--;
-        remaining_noise_samples_ = DSY_MAX(remaining_noise_samples_, 0.f);
     }
 
-    excitation_filter_.Process(temp);
-    temp = excitation_filter_.Low();
+    aux_ = excitation_filter_.ProcessLow(temp);
 
-    aux_ = temp;
-
-    string_.SetBrightness(brightness);
-    string_.SetDamping(damping);
-
-    return string_.Process(temp);
+    return string_.Process(aux_);
 }

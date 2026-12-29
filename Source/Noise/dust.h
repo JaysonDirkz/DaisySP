@@ -38,11 +38,10 @@ class Dust
 
     float Process()
     {
-        float inv_density = 1.0f / density_;
-        float u           = rand() * kRandFrac;
+        float u           = FastRand() * kRandFrac;
         if(u < density_)
         {
-            return u * inv_density;
+            return u / density_;
         }
         return 0.0f;
     }
@@ -55,7 +54,6 @@ class Dust
 
   private:
     float                  density_;
-    static constexpr float kRandFrac = 1.f / (float)RAND_MAX;
 };
 } // namespace daisysp
 #endif

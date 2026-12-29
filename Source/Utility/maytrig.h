@@ -34,7 +34,7 @@ class Maytrig
     */
     inline float Process(float prob)
     {
-        return ((float)rand() / (float)RAND_MAX) <= prob ? true : false;
+        return (FastRand() * kRandFrac) <= prob ? true : false;
     }
 
   private:

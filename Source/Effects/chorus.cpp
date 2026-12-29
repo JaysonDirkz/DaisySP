@@ -10,6 +10,7 @@ void ChorusEngine::Init(float sample_rate)
     sample_rate_ = sample_rate;
 
     del_.Init();
+    lfo_freq_ = 0.f;
     lfo_amp_  = 0.f;
     feedback_ = .2f;
     SetDelay(.75);
@@ -84,6 +85,7 @@ float ChorusEngine::ProcessLfo()
 //Chorus Stuff
 void Chorus::Init(float sample_rate)
 {
+    same_ = true;
     engines_[0].Init(sample_rate);
     engines_[1].Init(sample_rate);
     SetPan(.25f, .75f);
@@ -94,15 +96,10 @@ void Chorus::Init(float sample_rate)
 
 float Chorus::Process(float in)
 {
-    sigl_ = 0.f;
-    sigr_ = 0.f;
-
-    for(int i = 0; i < 2; i++)
-    {
-        float sig = engines_[i].Process(in);
-        sigl_ += (1.f - pan_[i]) * sig;
-        sigr_ += pan_[i] * sig;
-    }
+    const float first  = engines_[0].Process(in);
+    const float second = same_ ? first : engines_[1].Process(in);
+    sigl_              = (1.f - pan_[0]) * first + (1.f - pan_[1]) * second;
+    sigr_              = pan_[0] * first + pan_[1] * second;
 
     sigl_ *= gain_frac_;
     sigr_ *= gain_frac_;
@@ -133,8 +130,10 @@ void Chorus::SetPan(float pan)
 
 void Chorus::SetLfoDepth(float depthl, float depthr)
 {
+    const bool split = Split(depthl, depthr);
     engines_[0].SetLfoDepth(depthl);
-    engines_[1].SetLfoDepth(depthr);
+    if(split)
+        engines_[1].SetLfoDepth(depthr);
 }
 
 void Chorus::SetLfoDepth(float depth)
@@ -144,8 +143,10 @@ void Chorus::SetLfoDepth(float depth)
 
 void Chorus::SetLfoFreq(float freql, float freqr)
 {
+    const bool split = Split(freql, freqr);
     engines_[0].SetLfoFreq(freql);
-    engines_[1].SetLfoFreq(freqr);
+    if(split)
+        engines_[1].SetLfoFreq(freqr);
 }
 
 void Chorus::SetLfoFreq(float freq)
@@ -155,8 +156,10 @@ void Chorus::SetLfoFreq(float freq)
 
 void Chorus::SetDelay(float delayl, float delayr)
 {
+    const bool split = Split(delayl, delayr);
     engines_[0].SetDelay(delayl);
-    engines_[1].SetDelay(delayr);
+    if(split)
+        engines_[1].SetDelay(delayr);
 }
 
 void Chorus::SetDelay(float delay)
@@ -166,8 +169,10 @@ void Chorus::SetDelay(float delay)
 
 void Chorus::SetDelayMs(float msl, float msr)
 {
+    const bool split = Split(msl, msr);
     engines_[0].SetDelayMs(msl);
-    engines_[1].SetDelayMs(msr);
+    if(split)
+        engines_[1].SetDelayMs(msr);
 }
 
 void Chorus::SetDelayMs(float ms)
@@ -177,8 +182,10 @@ void Chorus::SetDelayMs(float ms)
 
 void Chorus::SetFeedback(float feedbackl, float feedbackr)
 {
+    const bool split = Split(feedbackl, feedbackr);
     engines_[0].SetFeedback(feedbackl);
-    engines_[1].SetFeedback(feedbackr);
+    if(split)
+        engines_[1].SetFeedback(feedbackr);
 }
 
 void Chorus::SetFeedback(float feedback)

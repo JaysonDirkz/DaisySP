@@ -43,10 +43,8 @@ using namespace daisysp;
 
 static inline float fast_tanh(float x)
 {
-    if(x > 3.0f)
-        return 1.0f;
-    if(x < -3.0f)
-        return -1.0f;
+    // exactly -1 and 1 at the ends of this range
+    x        = daisysp::fclamp(x, -3.0f, 3.0f);
     float x2 = x * x;
     return x * (27.0f + x2) / (27.0f + 9.0f * x2);
 }
@@ -68,26 +66,84 @@ void LadderFilter::Init(float sample_rate)
     SetRes(0.2f);
 }
 
+template <LadderFilter::FilterMode mode>
+inline float LadderFilter::Run(float in)
+{
+    static constexpr float kNew = 0.76923077f; // 1.0 / 1.3
+    static constexpr float kOld = 0.23076923f; // 0.3 / 1.3
+
+    const float input  = in * drive_scaled_;
+    const float alpha  = alpha_;
+    const float direct = alpha * kNew;
+    const float k      = K_ * Qadjust_;
+    // u = x - (z - pbg * x) * k
+    const float in_gain = 1.0f + pbg_ * k;
+    const float step    = (oldinput_ - input) * kInterpolationRecip;
+
+    float total = 0.0f, x = input;
+    float s0 = z0_[0], s1 = z0_[1], s2 = z0_[2], s3 = z0_[3];
+    float y1 = z1_[0], y2 = z1_[1], y3 = z1_[2], y4 = z1_[3];
+
+#pragma GCC unroll 4
+    for(int os = 0; os < kInterpolation; os++)
+    {
+        const float u = fast_tanh(x * in_gain - y4 * k);
+        x += step;
+
+        // Each stage is y += alpha * (kNew * in + kOld * previous in - y). What does not
+        // depend on the new input goes first, for all stages side by side.
+        const float r1 = y1 + alpha * (kOld * s0 - y1);
+        const float r2 = y2 + alpha * (kOld * s1 - y2);
+        const float r3 = y3 + alpha * (kOld * s2 - y3);
+        const float r4 = y4 + alpha * (kOld * s3 - y4);
+        y1             = r1 + direct * u;
+        y2             = r2 + direct * y1;
+        y3             = r3 + direct * y2;
+        y4             = r4 + direct * y3;
+        s0             = u;
+        s1             = y1;
+        s2             = y2;
+        s3             = y3;
+
+        // Weighted filter stage mixing to achieve selected response
+        // as described in "Oscillator and Filter Algorithms for Virtual Analog Synthesis"
+        // Välimäki and Huovilainen, Computer Music Journal, vol 60, 2006
+        switch(mode)
+        {
+            case FilterMode::LP24: total += y4; break;
+            case FilterMode::LP12: total += y2; break;
+            case FilterMode::BP24: total += (y2 + y4) * 4.0f - y3 * 8.0f; break;
+            case FilterMode::BP12: total += (y1 - y2) * 2.0f; break;
+            case FilterMode::HP24:
+                total += u + y4 - (y1 + y3) * 4.0f + y2 * 6.0f;
+                break;
+            case FilterMode::HP12: total += u + y2 - y1 * 2.0f; break;
+        }
+    }
+    z0_[0]    = s0;
+    z0_[1]    = s1;
+    z0_[2]    = s2;
+    z0_[3]    = s3;
+    z1_[0]    = y1;
+    z1_[1]    = y2;
+    z1_[2]    = y3;
+    z1_[3]    = y4;
+    oldinput_ = input;
+    return total * kInterpolationRecip;
+}
+
 float LadderFilter::Process(float in)
 {
-    float input  = in * drive_scaled_;
-    float total  = 0.0f;
-    float interp = 0.0f;
-    for(size_t os = 0; os < kInterpolation; os++)
+    switch(mode_)
     {
-        float in_interp = (interp * oldinput_ + (1.0f - interp) * input);
-        float u      = in_interp - (z1_[3] - pbg_ * in_interp) * K_ * Qadjust_;
-        u            = fast_tanh(u);
-        float stage1 = LPF(u, 0);
-        float stage2 = LPF(stage1, 1);
-        float stage3 = LPF(stage2, 2);
-        float stage4 = LPF(stage3, 3);
-        total += weightedSumForCurrentMode({u, stage1, stage2, stage3, stage4})
-                 * kInterpolationRecip;
-        interp += kInterpolationRecip;
+        case FilterMode::LP24: return Run<FilterMode::LP24>(in);
+        case FilterMode::LP12: return Run<FilterMode::LP12>(in);
+        case FilterMode::BP24: return Run<FilterMode::BP24>(in);
+        case FilterMode::BP12: return Run<FilterMode::BP12>(in);
+        case FilterMode::HP24: return Run<FilterMode::HP24>(in);
+        case FilterMode::HP12: return Run<FilterMode::HP12>(in);
+        default: return 0.0f;
     }
-    oldinput_ = input;
-    return total;
 }
 
 __attribute__((optimize("unroll-loops"))) void
@@ -133,16 +189,6 @@ void LadderFilter::SetInputDrive(float odrv)
     }
 }
 
-float LadderFilter::LPF(float s, int i)
-{
-    //             (1.0 / 1.3)   (0.3 / 1.3)
-    float ft = s * 0.76923077f + 0.23076923f * z0_[i] - z1_[i];
-    ft       = ft * alpha_ + z1_[i];
-    z1_[i]   = ft;
-    z0_[i]   = s;
-    return ft;
-}
-
 void LadderFilter::compute_coeffs(float freq)
 {
     freq      = daisysp::fclamp(freq, 5.0f, sample_rate_ * 0.425f);
@@ -153,28 +199,4 @@ void LadderFilter::compute_coeffs(float freq)
     //Qadjust = 1.0029f + 0.0526f * wc - 0.0926 * wc2 + 0.0218* wc * wc2;
     Qadjust_ = 1.006f + 0.0536f * wc - 0.095f * wc2 - 0.05f * wc2 * wc2;
     // revised hfQ (rvh - feb 14 2021)
-}
-
-float LadderFilter::weightedSumForCurrentMode(
-    const std::array<float, 5>& stage_outs)
-{
-    // Weighted filter stage mixing to achieve selected response
-    // as described in "Oscillator and Filter Algorithms for Virtual Analog Synthesis"
-    // Välimäki and Huovilainen, Computer Music Journal, vol 60, 2006
-    switch(mode_)
-    {
-        case FilterMode::LP24: return stage_outs[4];
-        case FilterMode::LP12: return stage_outs[2];
-        case FilterMode::BP24:
-            return (stage_outs[2] + stage_outs[4]) * 4.0f
-                   - stage_outs[3] * 8.0f;
-        case FilterMode::BP12: return (stage_outs[1] - stage_outs[2]) * 2.0f;
-        case FilterMode::HP24:
-            return stage_outs[0] + stage_outs[4]
-                   - ((stage_outs[1] + stage_outs[3]) * 4.0f)
-                   + stage_outs[2] * 6.0f;
-        case FilterMode::HP12:
-            return stage_outs[0] + stage_outs[2] - stage_outs[1] * 2.0f;
-        default: return 0.0f;
-    }
 }

@@ -65,6 +65,8 @@ class Soap
     float out_bandpass_;
     float out_bandreject_;
     float sr_;
+    float c_, dc_;
+    bool  dirty_;
 };
 
 } // namespace daisysp

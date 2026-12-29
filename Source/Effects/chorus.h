@@ -180,6 +180,19 @@ class Chorus
 
   private:
     ChorusEngine engines_[2];
+
+    // Both engines get the same input. As long as they also got the same settings they
+    // are equal, and only the first one runs. The first difference copies it.
+    bool same_;
+    bool Split(float l, float r)
+    {
+        if(same_ && l != r)
+        {
+            engines_[1] = engines_[0];
+            same_       = false;
+        }
+        return !same_;
+    }
     float        gain_frac_;
     float        pan_[2];
 

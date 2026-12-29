@@ -11,7 +11,8 @@ void Flanger::Init(float sample_rate)
     SetFeedback(.2f);
 
     del_.Init();
-    lfo_amp_ = 0.f;
+    lfo_freq_ = 0.f;
+    lfo_amp_  = 0.f;
     SetDelay(.75);
 
     lfo_phase_ = 0.f;
@@ -51,13 +52,13 @@ void Flanger::SetLfoFreq(float freq)
 
 void Flanger::SetDelay(float delay)
 {
-    delay = (.1f + delay * 6.9); //.1 to 7 ms
+    delay = (.1f + delay * 6.9f); //.1 to 7 ms
     SetDelayMs(delay);
 }
 
 void Flanger::SetDelayMs(float ms)
 {
-    ms     = fmax(.1, ms);
+    ms     = fmax(.1f, ms);
     delay_ = ms * .001f * sample_rate_; //ms to samples
 
     lfo_amp_ = fmin(lfo_amp_, delay_); //clip this if needed

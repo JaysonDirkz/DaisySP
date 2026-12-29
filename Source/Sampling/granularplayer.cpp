@@ -1,4 +1,5 @@
 #include "granularplayer.h"
+#include "Utility/dsp.h"
 
 using namespace daisysp;
 
@@ -25,19 +26,13 @@ void GranularPlayer::Init(float* sample, int size, float sample_rate)
 uint32_t GranularPlayer::WrapIdx(uint32_t idx, uint32_t sz)
 {
     /*wraps idx to sz*/
-    if(idx > sz)
-    {
-        idx = idx - sz;
-        return idx;
-    }
-
-    return idx;
+    return idx < sz ? idx : idx % sz;
 }
 
 float GranularPlayer::CentsToRatio(float cents)
 {
     /*converts cents to  ratio*/
-    return powf(2.0f, cents / 1200.0f);
+    return FastExp2(cents * (1.0f / 1200.0f));
 }
 
 
@@ -50,7 +45,7 @@ float GranularPlayer::MsToSamps(float ms, float samplerate)
 float GranularPlayer::NegativeInvert(Phasor* phs, float frequency)
 {
     /*inverts the phase of the phasor if the frequency is negative, mimicking pure data's phasor~ object*/
-    return (frequency > 0) ? phs->Process() : ((phs->Process() * -1) + 1);
+    return (frequency > 0) ? phs->Process() : (1.0f - phs->Process());
 }
 
 float GranularPlayer::Process(float speed,
@@ -60,20 +55,18 @@ float GranularPlayer::Process(float speed,
     grain_size_    = grain_size;
     speed_         = speed * sample_frequency_;
     transposition_ = (CentsToRatio(transposition) - speed)
-                     * (grain_size >= 1 ? 1000 / grain_size_ : 1);
-    phs_.SetFreq(fabs((speed_ / 2)));
-    phs2_.SetFreq(fabs((speed_ / 2)));
-    phsImp_.SetFreq(fabs(transposition_));
-    phsImp2_.SetFreq(fabs(transposition_));
+                     * (grain_size >= 1.0f ? 1000.0f / grain_size_ : 1.0f);
+    phs_.SetFreq(fabsf((speed_ * 0.5f)));
+    phs2_.SetFreq(fabsf((speed_ * 0.5f)));
+    phsImp_.SetFreq(fabsf(transposition_));
     idxSpeed_   = NegativeInvert(&phs_, speed_) * size_;
     idxSpeed2_  = NegativeInvert(&phs2_, speed_) * size_;
-    idxTransp_  = (NegativeInvert(&phsImp_, transposition_)
-                  * MsToSamps(grain_size_, sample_rate_));
-    idxTransp2_ = (NegativeInvert(&phsImp2_, transposition_)
-                   * MsToSamps(grain_size_, sample_rate_));
+    // The two transposition phasors start together and always get the same frequency.
+    idxTransp_ = idxTransp2_ = NegativeInvert(&phsImp_, transposition_)
+                               * MsToSamps(grain_size_, sample_rate_);
     idx_        = WrapIdx((uint32_t)(idxSpeed_ + idxTransp_), size_);
     idx2_       = WrapIdx((uint32_t)(idxSpeed2_ + idxTransp2_), size_);
-    sig_        = sample_[idx_] * cosEnv_[(uint32_t)(phs_.Process() * 256)];
-    sig2_       = sample_[idx2_] * cosEnv_[(uint32_t)(phs2_.Process() * 256)];
-    return (sig_ + sig2_) / 2;
+    sig_        = sample_[idx_] * cosEnv_[(uint32_t)(phs_.Process() * 256) & 255];
+    sig2_       = sample_[idx2_] * cosEnv_[(uint32_t)(phs2_.Process() * 256) & 255];
+    return (sig_ + sig2_) * 0.5f;
 }

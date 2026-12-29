@@ -11,6 +11,7 @@ void VariableSawOscillator::Init(float sample_rate)
     phase_       = 0.0f;
     next_sample_ = 0.0f;
     previous_pw_ = 0.5f;
+    pw_ = set_pw_ = 0.5f;
     high_        = false;
 
     SetFreq(220.f);
@@ -27,8 +28,9 @@ float VariableSawOscillator::Process()
 
     const float triangle_amount = waveshape_;
     const float notch_amount    = 1.0f - waveshape_;
-    const float slope_up        = 1.0f / (pw_);
-    const float slope_down      = 1.0f / (1.0f - pw_);
+    const float slope           = 1.0f / (pw_ * (1.0f - pw_));
+    const float slope_up        = slope * (1.0f - pw_);
+    const float slope_down      = slope * pw_;
 
     phase_ += frequency_;
 
@@ -38,7 +40,11 @@ float VariableSawOscillator::Process()
             = (slope_up + slope_down) * frequency_ * triangle_amount;
         const float notch
             = (kVariableSawNotchDepth + 1.0f - pw_) * notch_amount;
-        const float t = (phase_ - pw_) / (previous_pw_ - pw_ + frequency_);
+        // (a pulse width that moves faster than the phase gives a step at an edge of the sample)
+        const float t = fclamp(
+            (phase_ - pw_) / fmax(previous_pw_ - pw_ + frequency_, 1e-9f),
+            0.0f,
+            1.0f);
         this_sample += notch * ThisBlepSample(t);
         next_sample += notch * NextBlepSample(t);
         this_sample -= triangle_step * ThisIntegratedBlepSample(t);
@@ -71,8 +77,10 @@ void VariableSawOscillator::SetFreq(float frequency)
 {
     frequency  = frequency / sample_rate_;
     frequency  = frequency >= .25f ? .25f : frequency;
-    pw_        = frequency >= .25f ? .5f : pw_;
     frequency_ = frequency;
+    // Never narrower than a step of the phase, also when only the frequency goes up.
+    pw_ = frequency >= .25f ? .5f
+                            : fclamp(set_pw_, frequency_, 1.0f - frequency_);
 }
 
 void VariableSawOscillator::SetPW(float pw)
@@ -83,7 +91,8 @@ void VariableSawOscillator::SetPW(float pw)
     }
     else
     {
-        pw_ = fclamp(pw, frequency_ * 2.0f, 1.0f - 2.0f * frequency_);
+        const float edge = fmax(frequency_ * 2.0f, 1e-6f);
+        pw_ = set_pw_ = fclamp(pw, edge, 1.0f - edge);
     }
 }
 

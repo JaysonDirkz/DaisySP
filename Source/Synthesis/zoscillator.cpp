@@ -91,7 +91,7 @@ float ZOscillator::Process()
 
 inline float ZOscillator::Sine(float phase)
 {
-    return sinf(phase * TWOPI_F);
+    return FastSinTurns(phase);
 }
 
 void ZOscillator::SetFreq(float freq)

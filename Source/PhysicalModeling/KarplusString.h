@@ -84,6 +84,12 @@ class String
     template <String::StringNonLinearity non_linearity>
     float ProcessInternal(const float in);
 
+    // Everything that only depends on the settings, computed when one of them changes.
+    void  Update();
+    bool  dirty_;
+    float delay_, src_ratio_, stretch_point_, stretch_factor_, noise_amount_,
+        noise_filter_, bridge_curving_, ap_gain_;
+
     DelayLine<float, kDelayLineSize>     string_;
     DelayLine<float, kDelayLineSize / 4> stretch_;
 
@@ -95,7 +101,6 @@ class String
 
     DcBlock dc_blocker_;
 
-    CrossFade crossfade_;
 
     float dispersion_noise_;
     float curved_bridge_;

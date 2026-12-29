@@ -65,7 +65,7 @@ class VariableSawOscillator
     // Oscillator state.
     float phase_;
     float next_sample_;
-    float previous_pw_;
+    float previous_pw_, set_pw_;
     bool  high_;
 
     const float kVariableSawNotchDepth = 0.2f;

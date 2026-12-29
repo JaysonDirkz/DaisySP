@@ -81,7 +81,7 @@ void FormantOscillator::SetPhaseShift(float ps)
 
 inline float FormantOscillator::Sine(float phase)
 {
-    return sinf(phase * TWOPI_F);
+    return FastSinTurns(phase);
 }
 
 inline float FormantOscillator::ThisBlepSample(float t)

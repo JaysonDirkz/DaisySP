@@ -62,9 +62,7 @@ class RingModNoise
     float Process(float f0);
 
   private:
-    float      ProcessPair(Oscillator* osc, float f1, float f2);
-    Oscillator oscillator_[6];
-
+    float phase_[6];
     float sample_rate_;
 };
 
@@ -132,7 +130,7 @@ class HiHat
         envelope_     = 0.0f;
         noise_clock_  = 0.0f;
         noise_sample_ = 0.0f;
-        sustain_gain_ = 0.0f;
+        dirty_        = true;
 
         SetFreq(3000.f);
         SetTone(.5f);
@@ -151,10 +149,18 @@ class HiHat
     */
     float Process(bool trigger = false)
     {
-        const float envelope_decay
-            = 1.0f - 0.003f * SemitonesToRatio(-decay_ * 84.0f);
-        const float cut_decay
-            = 1.0f - 0.0025f * SemitonesToRatio(-decay_ * 36.0f);
+        if(dirty_)
+        {
+            dirty_          = false;
+            envelope_decay_ = 1.0f - 0.003f * FastExp2(-decay_ * 7.0f);
+            cut_decay_      = 1.0f - 0.0025f * FastExp2(-decay_ * 3.0f);
+            const float cutoff
+                = fmin(150.0f * FastExp2(tone_ * 6.0f), 16000.0f)
+                  / sample_rate_;
+            noise_coloration_svf_.SetNormalized(
+                cutoff, resonance ? 3.0f + 6.0f * tone_ : 1.0f);
+            hpf_.SetNormalized(cutoff, .5f);
+        }
 
         if(trigger || trig_)
         {
@@ -168,16 +174,7 @@ class HiHat
         float out = metallic_noise_.Process(2.0f * f0_);
 
         // Apply BPF on the metallic noise.
-        float cutoff = 150.0f / sample_rate_ * SemitonesToRatio(tone_ * 72.0f);
-
-        cutoff = fclamp(cutoff, 0.0f, 16000.0f / sample_rate_);
-
-
-        noise_coloration_svf_.SetFreq(cutoff * sample_rate_);
-        noise_coloration_svf_.SetRes(resonance ? 3.0f + 6.0f * tone_ : 1.0f);
-
-        noise_coloration_svf_.Process(out);
-        out = noise_coloration_svf_.Band();
+        out = noise_coloration_svf_.ProcessBand(out);
 
         // This is not at all part of the 808 circuit! But to add more variety, we
         // add a variable amount of clocked noise to the output of the 6 schmitt
@@ -189,22 +186,16 @@ class HiHat
         if(noise_clock_ >= 1.0f)
         {
             noise_clock_ -= 1.0f;
-            noise_sample_ = rand() * kRandFrac - 0.5f;
+            noise_sample_ = FastRand() * kRandFrac - 0.5f;
         }
         out += noisiness_ * (noise_sample_ - out);
 
         // Apply VCA.
-        sustain_gain_ = accent_ * decay_;
         VCA vca;
-        envelope_ *= envelope_ > 0.5f ? envelope_decay : cut_decay;
-        out = vca(out, sustain_ ? sustain_gain_ : envelope_);
+        envelope_ *= envelope_ > 0.5f ? envelope_decay_ : cut_decay_;
+        out = vca(out, sustain_ ? accent_ * decay_ : envelope_);
 
-        hpf_.SetFreq(cutoff * sample_rate_);
-        hpf_.SetRes(.5f);
-        hpf_.Process(out);
-        out = hpf_.High();
-
-        return out;
+        return hpf_.ProcessHigh(out);
     }
 
     /** Trigger the hihat */
@@ -232,7 +223,11 @@ class HiHat
     /** Set the overall brightness / darkness of the hihat.
         \param tone Works from 0-1.
     */
-    void SetTone(float tone) { tone_ = fclamp(tone, 0.f, 1.f); }
+    void SetTone(float tone)
+    {
+        tone_  = fclamp(tone, 0.f, 1.f);
+        dirty_ = true;
+    }
 
     /** Set the length of the hihat decay
         \param decay Works > 0. Tuned for 0-1.
@@ -242,6 +237,7 @@ class HiHat
         decay_ = fmax(decay, 0.f);
         decay_ *= 1.7;
         decay_ -= 1.2;
+        dirty_ = true;
     }
 
     /** Sets the mix between tone and noise
@@ -261,12 +257,13 @@ class HiHat
     bool  sustain_;
     bool  trig_;
 
-    float SemitonesToRatio(float in) { return powf(2.f, in * kOneTwelfth); }
-
     float envelope_;
     float noise_clock_;
     float noise_sample_;
-    float sustain_gain_;
+
+    // Only depend on tone and decay; computed when one of them changes.
+    bool  dirty_;
+    float envelope_decay_, cut_decay_;
 
     MetallicNoiseSource metallic_noise_;
     Svf                 noise_coloration_svf_;

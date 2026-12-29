@@ -23,6 +23,12 @@ void AnalogBassDrum::Init(float sample_rate)
     phase_                      = 0.f;
 
 
+    pulse_decay_  = 1.0f - 1.0f / (0.2e-3f * sample_rate_);
+    pulse_filter_ = 1.0f / (0.1e-3f * sample_rate_);
+    retrig_decay_ = 1.0f - 1.0f / (0.05f * sample_rate_);
+    f0_ = tone_ = decay_ = 0.0f;
+    dirty_               = true;
+
     SetSustain(false);
     SetAccent(.1f);
     SetFreq(50.f);
@@ -49,25 +55,21 @@ inline float AnalogBassDrum::Diode(float x)
 
 float AnalogBassDrum::Process(bool trigger)
 {
-    const int kTriggerPulseDuration  = static_cast<int>(1.0e-3f * sample_rate_);
-    const int kFMPulseDuration       = static_cast<int>(6.0e-3f * sample_rate_);
-    const float kPulseDecayTime      = 0.2e-3f * sample_rate_;
-    const float kPulseFilterTime     = 0.1e-3f * sample_rate_;
-    const float kRetrigPulseDuration = 0.05f * sample_rate_;
-
-    const float scale = 0.001f / f0_;
-    const float q     = 1500.0f * powf(2.f, kOneTwelfth * decay_ * 80.0f);
-    const float tone_f
-        = fmin(4.0f * f0_ * powf(2.f, kOneTwelfth * tone_ * 108.0f), 1.0f);
-    const float exciter_leak = 0.08f * (tone_ + 0.25f);
-
+    if(dirty_)
+    {
+        dirty_        = false;
+        scale_        = 0.001f / fmax(f0_, 1.0e-6f);
+        q_            = 600.0f * FastExp2(kOneTwelfth * decay_ * 80.0f);
+        tone_f_       = fmin(4.0f * f0_ * FastExp2(tone_ * 9.0f), 1.0f);
+        exciter_leak_ = 0.08f * (tone_ + 0.25f);
+    }
 
     if(trigger || trig_)
     {
         trig_ = false;
 
-        pulse_remaining_samples_    = kTriggerPulseDuration;
-        fm_pulse_remaining_samples_ = kFMPulseDuration;
+        pulse_remaining_samples_    = static_cast<int>(1.0e-3f * sample_rate_);
+        fm_pulse_remaining_samples_ = static_cast<int>(6.0e-3f * sample_rate_);
         pulse_height_               = 3.0f + 7.0f * accent_;
         lp_out_                     = 0.0f;
     }
@@ -82,7 +84,7 @@ float AnalogBassDrum::Process(bool trigger)
     }
     else
     {
-        pulse_ *= 1.0f - 1.0f / kPulseDecayTime;
+        pulse_ *= pulse_decay_;
         pulse = pulse_;
     }
     if(sustain_)
@@ -91,7 +93,7 @@ float AnalogBassDrum::Process(bool trigger)
     }
 
     // C40 / R163 / R162 / D83
-    fonepole(pulse_lp_, pulse, 1.0f / kPulseFilterTime);
+    fonepole(pulse_lp_, pulse, pulse_filter_);
     pulse = Diode((pulse - pulse_lp_) + pulse * 0.044f);
 
     // Q41 / Q42
@@ -106,13 +108,13 @@ float AnalogBassDrum::Process(bool trigger)
     else
     {
         // C39 / R161
-        retrig_pulse_ *= 1.0f - 1.0f / kRetrigPulseDuration;
+        retrig_pulse_ *= retrig_decay_;
     }
     if(sustain_)
     {
         fm_pulse = 0.0f;
     }
-    fonepole(fm_pulse_lp_, fm_pulse, 1.0f / kPulseFilterTime);
+    fonepole(fm_pulse_lp_, fm_pulse, pulse_filter_);
 
     // Q43 and R170 leakage
     float punch = 0.7f + Diode(10.0f * lp_out_ - 1.0f);
@@ -130,21 +132,17 @@ float AnalogBassDrum::Process(bool trigger)
         phase_ += f;
         phase_ = phase_ >= 1.f ? phase_ - 1.f : phase_;
 
-        resonator_out = sin(TWOPI_F * phase_) * sustain_gain_;
-        lp_out_       = cos(TWOPI_F * phase_) * sustain_gain_;
+        resonator_out = FastSinTurns(phase_) * sustain_gain_;
+        lp_out_       = FastSinTurns(phase_ + 0.25f) * sustain_gain_;
     }
     else
     {
-        resonator_.SetFreq(f * sample_rate_);
-        //resonator_.SetRes(1.0f + q * f);
-        resonator_.SetRes(.4f * q * f);
-
-        resonator_.Process((pulse - retrig_pulse_ * 0.2f) * scale);
-        resonator_out = resonator_.Band();
-        lp_out_       = resonator_.Low();
+        resonator_.SetNormalized(f, q_ * f);
+        resonator_out = resonator_.ProcessBandLow(
+            (pulse - retrig_pulse_ * 0.2f) * scale_, lp_out_);
     }
 
-    fonepole(tone_lp_, pulse * exciter_leak + resonator_out, tone_f);
+    fonepole(tone_lp_, pulse * exciter_leak_ + resonator_out, tone_f_);
 
     return tone_lp_;
 }
@@ -167,18 +165,21 @@ void AnalogBassDrum::SetAccent(float accent)
 void AnalogBassDrum::SetFreq(float f0)
 {
     f0 /= sample_rate_;
-    f0_ = fclamp(f0, 0.f, .5f);
+    f0_    = fclamp(f0, 0.f, .5f);
+    dirty_ = true;
 }
 
 void AnalogBassDrum::SetTone(float tone)
 {
-    tone_ = fclamp(tone, 0.f, 1.f);
+    tone_  = fclamp(tone, 0.f, 1.f);
+    dirty_ = true;
 }
 
 void AnalogBassDrum::SetDecay(float decay)
 {
     decay_ = decay * .1f;
     decay_ -= .1f;
+    dirty_ = true;
 }
 
 void AnalogBassDrum::SetAttackFmAmount(float attack_fm_amount)

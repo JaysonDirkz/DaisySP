@@ -133,9 +133,9 @@ class LadderFilter
     float      oldinput_;
     FilterMode mode_;
 
-    float LPF(float s, int i);
+    template <FilterMode mode>
+    float Run(float in);
     void  compute_coeffs(float fc);
-    float weightedSumForCurrentMode(const std::array<float, 5>& stage_outs);
 };
 
 

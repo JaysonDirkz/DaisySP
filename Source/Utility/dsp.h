@@ -15,6 +15,7 @@ https://opensource.org/licenses/MIT.
 #include <cstdint>
 #include <random>
 #include <cmath>
+#include "Utility/fastmath.h"
 
 /** PIs
 */
@@ -28,8 +29,8 @@ https://opensource.org/licenses/MIT.
 
 namespace daisysp
 {
-//Avoids division for random floats. e.g. rand() * kRandFrac
-static constexpr float kRandFrac = 1.f / (float)RAND_MAX;
+//Avoids division for random floats. e.g. FastRand() * kRandFrac
+static constexpr float kRandFrac = 1.f / kFastRandMax;
 
 //Convert from semitones to other units. e.g. 2 ^ (kOneTwelfth * x)
 static constexpr float kOneTwelfth = 1.f / 12.f;
@@ -57,6 +58,18 @@ inline float fmin(float a, float b)
     r = (a < b) ? a : b;
 #endif // __arm__
     return r;
+}
+
+/** square root in one instruction, without the errno check of sqrtf */
+inline float fsqrt(float x)
+{
+#ifdef __arm__
+    float r;
+    asm("vsqrt.f32 %[d], %[n]" : [d] "=t"(r) : [n] "t"(x) :);
+    return r;
+#else
+    return sqrtf(x);
+#endif // __arm__
 }
 
 /** quick fp clamp
@@ -138,7 +151,7 @@ inline float fastlog10f(float f)
 */
 inline float mtof(float m)
 {
-    return powf(2, (m - 69.0f) / 12.0f) * 440.0f;
+    return FastExp2((m - 69.0f) * kOneTwelfth) * 440.0f;
 }
 
 
@@ -241,12 +254,8 @@ inline float SoftLimit(float x)
 /** Soft Clipping function extracted from pichenettes/stmlib */
 inline float SoftClip(float x)
 {
-    if(x < -3.0f)
-        return -1.0f;
-    else if(x > 3.0f)
-        return 1.0f;
-    else
-        return SoftLimit(x);
+    // SoftLimit is exactly -1 and 1 at the ends of this range
+    return SoftLimit(fclamp(x, -3.0f, 3.0f));
 }
 
 /** Quick check for Invalid float values (NaN, Inf, out of range)

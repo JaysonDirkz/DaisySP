@@ -15,7 +15,10 @@ void SyntheticSnareDrum::Init(float sample_rate)
     snare_amplitude_ = 0.0f;
     fm_              = 0.0f;
     hold_counter_    = 0;
-    sustain_gain_    = 0.0f;
+    even_            = true;
+    dirty_           = true;
+    fm_decay_        = 1.0f - 1.0f / (0.007f * sample_rate_);
+    f0_ = fm_amount_ = decay_ = snappy_ = 0.0f;
 
     SetSustain(false);
     SetAccent(.6f);
@@ -37,39 +40,38 @@ inline float SyntheticSnareDrum::DistortedSine(float phase)
     return 2.0f * triangle / (1.0f + fabsf(triangle));
 }
 
-bool even = true;
+void SyntheticSnareDrum::Update()
+{
+    dirty_ = false;
+
+    const float decay_xt = decay_ * (1.0f + decay_ * (decay_ - 1.0f));
+    drum_decay_
+        = 1.0f
+          - 1.0f / (0.015f * sample_rate_)
+                * FastExp2(kOneTwelfth
+                           * (-decay_xt * 72.0f - fm_amount_ * 12.0f
+                              + snappy_ * 7.0f));
+    snare_decay_
+        = 1.0f
+          - 1.0f / (0.01f * sample_rate_)
+                * FastExp2(kOneTwelfth * (-decay_ * 60.0f - snappy_ * 7.0f));
+
+    const float snappy = fclamp(snappy_ * 1.1f - 0.05f, 0.0f, 1.0f);
+    drum_level_        = fsqrt(1.0f - snappy);
+    snare_level_       = fsqrt(snappy);
+
+    snare_hp_.SetNormalizedFreq(10.0f * f0_);
+    snare_lp_.SetNormalized(35.0f * f0_, 0.5f + 2.0f * snappy);
+    drum_lp_.SetNormalizedFreq(3.0f * f0_);
+
+    float amount = fclamp((0.125f - f0_) * 8.0f, 0.0f, 1.0f);
+    reset_noise_amount_ = amount * amount * fm_amount_;
+}
 
 float SyntheticSnareDrum::Process(bool trigger)
 {
-    const float decay_xt = decay_ * (1.0f + decay_ * (decay_ - 1.0f));
-    const float drum_decay
-        = 1.0f
-          - 1.0f / (0.015f * sample_rate_)
-                * powf(2.f,
-                       kOneTwelfth
-                           * (-decay_xt * 72.0f - fm_amount_ * 12.0f
-                              + snappy_ * 7.0f));
-
-    const float snare_decay
-        = 1.0f
-          - 1.0f / (0.01f * sample_rate_)
-                * powf(2.f, kOneTwelfth * (-decay_ * 60.0f - snappy_ * 7.0f));
-    const float fm_decay = 1.0f - 1.0f / (0.007f * sample_rate_);
-
-    float snappy = snappy_ * 1.1f - 0.05f;
-    snappy       = fclamp(snappy, 0.0f, 1.0f);
-
-    const float drum_level  = sqrtf(1.0f - snappy);
-    const float snare_level = sqrtf(snappy);
-
-    const float snare_f_min = fmin(10.0f * f0_, 0.5f);
-    const float snare_f_max = fmin(35.0f * f0_, 0.5f);
-
-    snare_hp_.SetFreq(snare_f_min * sample_rate_);
-    snare_lp_.SetFreq(snare_f_max * sample_rate_);
-    snare_lp_.SetRes(0.5f + 2.0f * snappy);
-
-    drum_lp_.SetFreq(3.0f * f0_ * sample_rate_);
+    if(dirty_)
+        Update();
 
     if(trigger || trig_)
     {
@@ -81,12 +83,12 @@ float SyntheticSnareDrum::Process(bool trigger)
             = static_cast<int>((0.04f + decay_ * 0.03f) * sample_rate_);
     }
 
-    even = !even;
+    even_ = !even_;
     if(sustain_)
     {
-        sustain_gain_ = snare_amplitude_ = accent_ * decay_;
-        drum_amplitude_                  = snare_amplitude_;
-        fm_                              = 0.0f;
+        snare_amplitude_ = accent_ * decay_;
+        drum_amplitude_  = snare_amplitude_;
+        fm_              = 0.0f;
     }
     else
     {
@@ -95,34 +97,30 @@ float SyntheticSnareDrum::Process(bool trigger)
         // The envelope for the snare has a "hold" stage which lasts between
         // 40 and 70 ms
         drum_amplitude_
-            *= (drum_amplitude_ > 0.03f || even) ? drum_decay : 1.0f;
+            *= (drum_amplitude_ > 0.03f || even_) ? drum_decay_ : 1.0f;
         if(hold_counter_)
         {
             --hold_counter_;
         }
         else
         {
-            snare_amplitude_ *= snare_decay;
+            snare_amplitude_ *= snare_decay_;
         }
-        fm_ *= fm_decay;
+        fm_ *= fm_decay_;
     }
 
     // The 909 circuit has a funny kind of oscillator coupling - the signal
     // leaving Q40's collector and resetting all oscillators allow some
     // intermodulation.
-    float reset_noise        = 0.0f;
-    float reset_noise_amount = (0.125f - f0_) * 8.0f;
-    reset_noise_amount       = fclamp(reset_noise_amount, 0.0f, 1.0f);
-    reset_noise_amount *= reset_noise_amount;
-    reset_noise_amount *= fm_amount_;
+    float reset_noise = 0.0f;
     reset_noise += phase_[0] > 0.5f ? -1.0f : 1.0f;
     reset_noise += phase_[1] > 0.5f ? -1.0f : 1.0f;
-    reset_noise *= reset_noise_amount * 0.025f;
+    reset_noise *= reset_noise_amount_ * 0.025f;
 
     float f = f0_ * (1.0f + fm_amount_ * (4.0f * fm_));
     phase_[0] += f;
     phase_[1] += f * 1.47f;
-    if(reset_noise_amount > 0.1f)
+    if(reset_noise_amount_ > 0.1f)
     {
         if(phase_[0] >= 1.0f + reset_noise)
         {
@@ -148,17 +146,12 @@ float SyntheticSnareDrum::Process(bool trigger)
     float drum = -0.1f;
     drum += DistortedSine(phase_[0]) * 0.60f;
     drum += DistortedSine(phase_[1]) * 0.25f;
-    drum *= drum_amplitude_ * drum_level;
+    drum *= drum_amplitude_ * drum_level_;
+    drum = drum_lp_.ProcessLow(drum);
 
-    drum_lp_.Process(drum);
-    drum = drum_lp_.Low();
-
-    float noise = rand() * kRandFrac;
-    snare_lp_.Process(noise);
-    float snare = snare_lp_.Low();
-    snare_hp_.Process(snare);
-    snare = snare_hp_.High();
-    snare = (snare + 0.1f) * (snare_amplitude_ + fm_) * snare_level;
+    float noise = FastRand() * kRandFrac;
+    float snare = snare_hp_.ProcessHigh(snare_lp_.ProcessLow(noise));
+    snare       = (snare + 0.1f) * (snare_amplitude_ + fm_) * snare_level_;
 
     return snare + drum; // It's a snare, it's a drum, it's a snare drum.
 }
@@ -181,21 +174,25 @@ void SyntheticSnareDrum::SetAccent(float accent)
 void SyntheticSnareDrum::SetFreq(float f0)
 {
     f0 /= sample_rate_;
-    f0_ = fclamp(f0, 0.f, 1.f);
+    f0_    = fclamp(f0, 0.f, 1.f);
+    dirty_ = true;
 }
 
 void SyntheticSnareDrum::SetFmAmount(float fm_amount)
 {
     fm_amount  = fclamp(fm_amount, 0.f, 1.f);
     fm_amount_ = fm_amount * fm_amount;
+    dirty_     = true;
 }
 
 void SyntheticSnareDrum::SetDecay(float decay)
 {
     decay_ = fmax(decay, 0.f);
+    dirty_ = true;
 }
 
 void SyntheticSnareDrum::SetSnappy(float snappy)
 {
     snappy_ = fclamp(snappy, 0.f, 1.f);
+    dirty_  = true;
 }

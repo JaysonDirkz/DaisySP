@@ -90,7 +90,11 @@ class AnalogBassDrum
     float accent_, f0_, tone_, decay_;
     float attack_fm_amount_, self_fm_amount_;
 
-    bool trig_, sustain_;
+    bool trig_, sustain_, dirty_;
+
+    // Only depend on the settings; computed when one of them changes.
+    float scale_, q_, tone_f_, exciter_leak_;
+    float pulse_decay_, pulse_filter_, retrig_decay_;
 
     int   pulse_remaining_samples_;
     int   fm_pulse_remaining_samples_;

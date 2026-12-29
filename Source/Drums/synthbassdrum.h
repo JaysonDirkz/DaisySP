@@ -171,7 +171,9 @@ class SyntheticBassDrum
     float transient_env_;
     float transient_env_lp_;
 
-    float sustain_gain_;
+    // Only depend on the settings; computed when one of them changes.
+    bool  dirty_;
+    float amount_, fm_decay_, body_env_decay_, transient_env_decay_, tone_f_;
 
     float tone_lp_;
 

@@ -1,3 +1,8 @@
+> **This is a fork, made for [Direk](https://github.com/JaysonDirkz/Direk).** The `fast` branch has the same API and sounds the same, but needs far fewer CPU cycles
+> (`AnalogSnareDrum`: 18 times fewer on a Daisy Seed). Coefficients are computed only when a setting changes, and `Utility/fastmath.h` replaces most `powf`, `sinf` and `tanf` calls.
+> Extreme settings no longer give inf or NaN, and `GranularPlayer` no longer reads outside its buffer.
+> The original is [electro-smith/DaisySP](https://github.com/electro-smith/DaisySP).
+
 <div align=center>
 <img width=15% src="https://raw.githubusercontent.com/electro-smith/daisysp/master/resources/assets/banner.png">
 

@@ -11,6 +11,7 @@ https://opensource.org/licenses/MIT.
 #define DSY_CLOCKEDNOISE_H
 
 #include <stdint.h>
+#include "Utility/dsp.h"
 #ifdef __cplusplus
 
 /** @file clockednoise.h */
@@ -38,7 +39,30 @@ class ClockedNoise
     void Init(float sample_rate);
 
     /** Get the next floating point sample */
-    float Process();
+    inline float Process()
+    {
+        float       this_sample = next_sample_;
+        float       next_sample = 0.0f;
+        const float raw_sample  = FastRand() * (2.0f * kRandFrac) - 1.0f;
+
+        phase_ += frequency_;
+        if(phase_ >= 1.0f)
+        {
+            phase_ -= 1.0f;
+            const float t             = phase_ / frequency_;
+            const float discontinuity = raw_sample - sample_;
+            this_sample += discontinuity * ThisBlepSample(t);
+            next_sample = discontinuity * NextBlepSample(t);
+            sample_     = raw_sample;
+        }
+        next_sample_ = next_sample + sample_;
+
+        // Fades to white noise when the clock gets close to the sample rate.
+        if(frequency_ <= 0.25f)
+            return this_sample;
+        const float raw_amount = fmin(4.0f * (frequency_ - 0.25f), 1.0f);
+        return this_sample + raw_amount * (raw_sample - this_sample);
+    }
 
     /** Set the frequency at which the next sample is generated.
         \param freq Frequency in Hz
@@ -59,7 +83,6 @@ class ClockedNoise
 
     float sample_rate_;
 
-    static constexpr float kRandFrac = 1.f / (float)RAND_MAX;
 };
 } // namespace daisysp
 #endif

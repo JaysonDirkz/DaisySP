@@ -92,7 +92,7 @@ void GrainletOscillator::SetBleed(float bleed)
 
 float GrainletOscillator::Sine(float phase)
 {
-    return sinf(phase * TWOPI_F);
+    return FastSinTurns(phase);
 }
 
 float GrainletOscillator::Carrier(float phase, float shape)

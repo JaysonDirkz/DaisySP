@@ -34,6 +34,7 @@ class Phasor
     inline void Init(float sample_rate, float freq, float initial_phase)
     {
         sample_rate_ = sample_rate;
+        inc_scale_   = 6.28318531f / sample_rate;
         phs_         = initial_phase;
         SetFreq(freq);
     }
@@ -50,7 +51,21 @@ class Phasor
     inline void Init(float sample_rate) { Init(sample_rate, 1.0f, 0.0f); }
     /** processes Phasor and returns current value
     */
-    float Process();
+    inline float Process()
+    {
+        static constexpr float kTwoPi = 6.28318531f;
+        const float            out    = phs_ * (1.0f / kTwoPi);
+        phs_ += inc_;
+        if(phs_ > kTwoPi)
+        {
+            phs_ -= kTwoPi;
+        }
+        if(phs_ < 0.0f)
+        {
+            phs_ += kTwoPi;
+        }
+        return out;
+    }
 
 
     /** Sets frequency of the Phasor in Hz
@@ -64,7 +79,7 @@ class Phasor
 
   private:
     float freq_;
-    float sample_rate_, inc_, phs_;
+    float sample_rate_, inc_scale_, inc_, phs_;
 };
 } // namespace daisysp
 #endif

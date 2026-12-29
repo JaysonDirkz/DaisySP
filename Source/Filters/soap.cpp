@@ -1,7 +1,7 @@
 #include "soap.h"
+#include "Utility/dsp.h"
 #include <cmath>
 
-#define PI 3.141592653589793
 
 using namespace daisysp;
 
@@ -18,24 +18,28 @@ void Soap::Init(float sample_rate)
     out_bandpass_     = 0.0; // bandpass output
     out_bandreject_   = 0.0; // bandreject output
     sr_               = sample_rate;
+    dirty_            = true;
     return;
 }
 
 void Soap::Process(float in)
 {
-    // recalculate the coefficients, later move this to a lookup table
-    float d = -std::cos(2.0 * PI * (soap_center_freq_ / sr_));
-
-    // tangent bandwidth
-    float tf = std::tan(PI * (soap_bandwidth_ / sr_));
-
-    // coefficient
-    float c = (tf - 1.0) / (tf + 1.0);
+    if(dirty_)
+    {
+        dirty_ = false;
+        // all pass coefficients: d = -cos(2 pi f), c = (t - 1) / (t + 1), t = tan(pi bw)
+        const float d  = -FastCosTurns(soap_center_freq_ / sr_);
+        // (outside of this range the filter is unstable)
+        const float bw = fclamp(soap_bandwidth_ / sr_, 0.0f, 0.499f);
+        float       s, co;
+        FastTanParts(bw, s, co);
+        c_  = (s - co) / (s + co);
+        dc_ = d - d * c_;
+    }
 
     in_0_ = in;
 
-    all_output_ = -c * in_0_ + (d - d * c) * din_1_ + din_2_
-                  - (d - d * c) * dout_1_ + c * dout_2_;
+    all_output_ = din_2_ - c_ * in_0_ + dc_ * (din_1_ - dout_1_) + c_ * dout_2_;
 
     // move samples in delay for next sample
     din_2_  = din_1_;
@@ -44,22 +48,20 @@ void Soap::Process(float in)
     dout_1_ = all_output_;
 
     // make factor -1.0 to create a bandpass
-    out_bandpass_ = (in_0_ + all_output_ * -1.0) * 0.5;
+    out_bandpass_ = (in_0_ - all_output_) * 0.5f;
 
     // make factor +1.0 to create a bandreject
-    out_bandreject_ = (in_0_ + all_output_ * 0.99) * 0.5;
-
-    return;
+    out_bandreject_ = (in_0_ + all_output_ * 0.99f) * 0.5f;
 }
 
 void Soap::SetCenterFreq(float f)
 {
     soap_center_freq_ = f;
-    return;
+    dirty_            = true;
 }
 
 void Soap::SetFilterBandwidth(float b)
 {
     soap_bandwidth_ = b;
-    return;
+    dirty_          = true;
 }

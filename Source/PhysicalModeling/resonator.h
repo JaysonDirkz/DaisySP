@@ -182,8 +182,17 @@ class Resonator
 
     float CalcStiff(float sig);
 
-    float                        mode_amplitude_[kMaxNumModes];
-    ResonatorSvf<kModeBatchSize> mode_filters_[kMaxNumModes / kModeBatchSize];
+    float mode_amplitude_[kMaxNumModes];
+
+    // The modes are band pass filters (the same as ResonatorSvf, with fewer steps).
+    // Their coefficients are computed when a setting changes. Modes at the end that
+    // would lie above the Nyquist frequency are left out: active_ counts the others.
+    void  Update();
+    bool  dirty_;
+    int   active_;
+    float in_gain_[kMaxNumModes], loss_[kMaxNumModes], feed_[kMaxNumModes],
+        out_gain_[kMaxNumModes];
+    float state_1_[kMaxNumModes], state_2_[kMaxNumModes];
 };
 
 } // namespace daisysp

@@ -283,7 +283,7 @@ class Looper
     inline void Write(size_t pos, float val) { buff_[pos] = val; }
 
     /** Linear to Constpower approximation for windowing*/
-    float WindowVal(float in) { return sin(HALFPI_F * in); }
+    float WindowVal(float in) { return FastSinQuarter(0.25f * in); }
 
     // Private Enums
 

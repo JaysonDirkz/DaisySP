@@ -85,18 +85,23 @@ class AnalogSnareDrum
     bool  sustain_;
     bool  trig_;
 
-    inline float SoftLimit(float x);
-    inline float SoftClip(float x);
-
     int   pulse_remaining_samples_;
     float pulse_;
     float pulse_height_;
     float pulse_lp_;
     float noise_envelope_;
-    float sustain_gain_;
 
-    Svf resonator_[kNumModes];
-    Svf noise_filter_;
+    // Everything that only depends on the settings, computed when one of them changes.
+    void  Update();
+    bool  dirty_;
+    float pulse_decay_, noise_envelope_decay_, exciter_leak_, noise_gain_,
+        shell_gain_;
+    float f_[kNumModes], gain_[kNumModes];
+
+    // The five resonators are Svf filters, kept as arrays so that they run side by side.
+    float coef_[kNumModes], keep_[kNumModes], drive_[kNumModes];
+    float low_[kNumModes], band_[kNumModes];
+    Svf   noise_filter_;
 
     // Replace the resonators in "free running" (sustain) mode.
     float phase_[kNumModes];

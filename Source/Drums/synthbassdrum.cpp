@@ -20,8 +20,7 @@ float SyntheticBassDrumClick::Process(float in)
     lp_ += (error > 0 ? .5f : .1f) * error;
 
     fonepole(hp_, lp_, 0.04f);
-    filter_.Process(lp_ - hp_);
-    return filter_.Low();
+    return filter_.ProcessLow(lp_ - hp_);
 }
 
 void SyntheticBassDrumAttackNoise::Init()
@@ -32,7 +31,7 @@ void SyntheticBassDrumAttackNoise::Init()
 
 float SyntheticBassDrumAttackNoise::Process()
 {
-    float sample = rand() * kRandFrac;
+    float sample = FastRand() * kRandFrac;
     fonepole(lp_, sample, 0.05f);
     fonepole(hp_, lp_, 0.005f);
     return lp_ - hp_;
@@ -54,7 +53,11 @@ void SyntheticBassDrum::Init(float sample_rate)
     body_env_pulse_width_ = 0;
     fm_pulse_width_       = 0;
     tone_lp_              = 0.0f;
-    sustain_gain_         = 0.0f;
+    transient_env_        = 0.0f;
+    transient_env_lp_     = 0.0f;
+    dirty_                = true;
+    transient_env_decay_  = 1.0f - 1.0f / (0.005f * sample_rate_);
+    new_f0_ = tone_ = decay_ = dirtiness_ = fm_envelope_decay_ = 0.0f;
 
     SetFreq(100.f);
     SetSustain(false);
@@ -82,7 +85,7 @@ inline float SyntheticBassDrum::DistortedSine(float phase,
     phase            = phase_fractional;
     float triangle   = (phase < 0.5f ? phase : 1.0f - phase) * 4.0f - 1.0f;
     float sine       = 2.0f * triangle / (1.0f + fabsf(triangle));
-    float clean_sine = sinf(TWOPI_F * (phase + 0.75f));
+    float clean_sine = FastSinTurns(phase + 0.75f);
     return sine + (1.0f - dirtiness) * (clean_sine - sine);
 }
 
@@ -94,21 +97,19 @@ inline float SyntheticBassDrum::TransistorVCA(float s, float gain)
 
 float SyntheticBassDrum::Process(bool trigger)
 {
-    float dirtiness = dirtiness_;
-    dirtiness *= fmax(1.0f - 8.0f * new_f0_, 0.0f);
-
-    const float fm_decay
-        = 1.0f
-          - 1.0f / (0.008f * (1.0f + fm_envelope_decay_ * 4.0f) * sample_rate_);
-
-    const float body_env_decay
-        = 1.0f
-          - 1.0f / (0.02f * sample_rate_)
-                * powf(2.f, (-decay_ * 60.0f) * kOneTwelfth);
-    const float transient_env_decay = 1.0f - 1.0f / (0.005f * sample_rate_);
-    const float tone_f              = fmin(
-        4.0f * new_f0_ * powf(2.f, (tone_ * 108.0f) * kOneTwelfth), 1.0f);
-    const float transient_level = tone_;
+    if(dirty_)
+    {
+        dirty_ = false;
+        amount_ = dirtiness_ * fmax(1.0f - 8.0f * new_f0_, 0.0f);
+        fm_decay_
+            = 1.0f
+              - 1.0f
+                    / (0.008f * (1.0f + fm_envelope_decay_ * 4.0f)
+                       * sample_rate_);
+        body_env_decay_
+            = 1.0f - 1.0f / (0.02f * sample_rate_) * FastExp2(-decay_ * 5.0f);
+        tone_f_ = fmin(4.0f * new_f0_ * FastExp2(tone_ * 9.0f), 1.0f);
+    }
 
     if(trigger || trig_)
     {
@@ -119,9 +120,7 @@ float SyntheticBassDrum::Process(bool trigger)
         fm_pulse_width_            = sample_rate_ * 0.0013f;
     }
 
-    sustain_gain_ = accent_ * decay_;
-
-    fonepole(phase_noise_, rand() * kRandFrac - 0.5f, 0.002f);
+    fonepole(phase_noise_, FastRand() * kRandFrac - 0.5f, 0.002f);
 
     float mix = 0.0f;
 
@@ -133,8 +132,8 @@ float SyntheticBassDrum::Process(bool trigger)
         {
             phase_ -= 1.0f;
         }
-        float body = DistortedSine(phase_, phase_noise_, dirtiness);
-        mix -= TransistorVCA(body, sustain_gain_);
+        float body = DistortedSine(phase_, phase_noise_, amount_);
+        mix -= TransistorVCA(body, accent_ * decay_);
     }
     else
     {
@@ -145,7 +144,7 @@ float SyntheticBassDrum::Process(bool trigger)
         }
         else
         {
-            fm_ *= fm_decay;
+            fm_ *= fm_decay_;
             float fm = 1.0f + fm_envelope_amount_ * 3.5f * fm_lp_;
             f0_      = new_f0_;
             phase_ += fmin(f0_ * fm, 0.5f);
@@ -161,8 +160,8 @@ float SyntheticBassDrum::Process(bool trigger)
         }
         else
         {
-            body_env_ *= body_env_decay;
-            transient_env_ *= transient_env_decay;
+            body_env_ *= body_env_decay_;
+            transient_env_ *= transient_env_decay_;
         }
 
         const float envelope_lp_f = 0.1f;
@@ -170,15 +169,15 @@ float SyntheticBassDrum::Process(bool trigger)
         fonepole(transient_env_lp_, transient_env_, envelope_lp_f);
         fonepole(fm_lp_, fm_, envelope_lp_f);
 
-        float body      = DistortedSine(phase_, phase_noise_, dirtiness);
+        float body      = DistortedSine(phase_, phase_noise_, amount_);
         float transient = click_.Process(body_env_pulse_width_ ? 0.0f : 1.0f)
                           + noise_.Process();
 
         mix -= TransistorVCA(body, body_env_lp_);
-        mix -= transient * transient_env_lp_ * transient_level;
+        mix -= transient * transient_env_lp_ * tone_;
     }
 
-    fonepole(tone_lp_, mix, tone_f);
+    fonepole(tone_lp_, mix, tone_f_);
     return tone_lp_;
 }
 
@@ -201,22 +200,26 @@ void SyntheticBassDrum::SetFreq(float freq)
 {
     freq /= sample_rate_;
     new_f0_ = fclamp(freq, 0.f, 1.f);
+    dirty_  = true;
 }
 
 void SyntheticBassDrum::SetTone(float tone)
 {
-    tone_ = fclamp(tone, 0.f, 1.f);
+    tone_  = fclamp(tone, 0.f, 1.f);
+    dirty_ = true;
 }
 
 void SyntheticBassDrum::SetDecay(float decay)
 {
     decay  = fclamp(decay, 0.f, 1.f);
     decay_ = decay * decay;
+    dirty_ = true;
 }
 
 void SyntheticBassDrum::SetDirtiness(float dirtiness)
 {
     dirtiness_ = fclamp(dirtiness, 0.f, 1.f);
+    dirty_     = true;
 }
 
 void SyntheticBassDrum::SetFmEnvelopeAmount(float fm_envelope_amount)
@@ -228,4 +231,5 @@ void SyntheticBassDrum::SetFmEnvelopeDecay(float fm_envelope_decay)
 {
     fm_envelope_decay  = fclamp(fm_envelope_decay, 0.f, 1.f);
     fm_envelope_decay_ = fm_envelope_decay * fm_envelope_decay;
+    dirty_             = true;
 }

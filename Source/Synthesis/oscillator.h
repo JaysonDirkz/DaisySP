@@ -112,6 +112,19 @@ class Oscillator
     */
     void Reset(float _phase = 0.0f) { phase_ = _phase; }
 
+    /** Process() for the sine only: no choice of waveform, no end of cycle flags.
+        \param offset is added to the phase first, as PhaseAdd() does
+    */
+    inline float ProcessSine(float offset = 0.0f)
+    {
+        phase_ += offset;
+        const float out = FastSinTurns(phase_) * amp_;
+        phase_ += phase_inc_;
+        if(phase_ > 1.0f)
+            phase_ -= 1.0f;
+        return out;
+    }
+
   private:
     float   CalcPhaseInc(float f);
     uint8_t waveform_;

@@ -34,8 +34,9 @@ float VariableShapeOscillator::Process()
 
     const float square_amount   = fmax(waveshape_ - 0.5f, 0.0f) * 2.0f;
     const float triangle_amount = fmax(1.0f - waveshape_ * 2.0f, 0.0f);
-    const float slope_up        = 1.0f / (pw_);
-    const float slope_down      = 1.0f / (1.0f - pw_);
+    const float slope           = 1.0f / (pw_ * (1.0f - pw_));
+    const float slope_up        = slope * (1.0f - pw_);
+    const float slope_down      = slope * pw_;
 
     if(enable_sync_)
     {

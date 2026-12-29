@@ -55,14 +55,23 @@ class FractalRandomGenerator
     {
         float gain      = 0.5f;
         float sum       = 0.0f;
-        float frequency = frequency_;
+
+        // Setting the frequencies takes a division each.
+        if(dirty_)
+        {
+            dirty_          = false;
+            float frequency = frequency_;
+            for(int i = 0; i < order; ++i)
+            {
+                generator_[i].SetFreq(frequency);
+                frequency *= 2.0f;
+            }
+        }
 
         for(int i = 0; i < order; ++i)
         {
-            generator_[i].SetFreq(frequency);
             sum += generator_[i].Process() * gain;
             gain *= decay_;
-            frequency *= 2.0f;
         }
 
         return sum;
@@ -71,7 +80,10 @@ class FractalRandomGenerator
     /** Set the lowest noise frequency.
         \param freq Frequency of the lowest noise source in Hz.
     */
-    void SetFreq(float freq) { frequency_ = fclamp(freq, 0.f, sample_rate_); }
+    void SetFreq(float freq) { 
+        frequency_ = fclamp(freq, 0.f, sample_rate_);
+        dirty_     = true;
+    }
 
     /** Sets the amount of high frequency noise.
         \** Works 0-1. 1 is the brightest, and 0 is the darkest.
@@ -82,6 +94,7 @@ class FractalRandomGenerator
     float sample_rate_;
     float frequency_;
     float decay_;
+    bool  dirty_;
 
     T generator_[order];
 };

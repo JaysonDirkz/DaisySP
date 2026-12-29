@@ -26,7 +26,7 @@ void Particle::Init(float sample_rate)
 
 float Particle::Process()
 {
-    float u = rand() * kRandFrac;
+    float u = FastRand() * kRandFrac;
     float s = 0.0f;
 
     if(u <= density_ || sync_)
@@ -38,18 +38,17 @@ float Particle::Process()
         {
             rand_phase_ = rand_phase_ >= 1.f ? rand_phase_ - 1.f : rand_phase_;
 
-            const float u = 2.0f * rand() * kRandFrac - 1.0f;
+            const float u = 2.0f * FastRand() * kRandFrac - 1.0f;
             const float f
-                = fmin(powf(2.f, kRatioFrac * spread_ * u) * frequency_, .25f);
-            pre_gain_ = 0.5f / sqrtf(resonance_ * f * sqrtf(density_));
-            filter_.SetFreq(f * sample_rate_);
-            filter_.SetRes(resonance_);
+                = fmin(FastExp2(kRatioFrac * spread_ * u) * frequency_, .25f);
+            pre_gain_ = 0.5f
+                        / fsqrt(fmax(resonance_ * f * fsqrt(density_), 1e-6f));
+            filter_.SetNormalized(f, resonance_);
         }
     }
     aux_ = s;
 
-    filter_.Process(pre_gain_ * s);
-    return filter_.Band();
+    return filter_.ProcessBand(pre_gain_ * s);
 }
 
 float Particle::GetNoise()

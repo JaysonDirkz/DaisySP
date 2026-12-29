@@ -58,39 +58,32 @@ float SquareNoise::Process(float f0)
 void RingModNoise::Init(float sample_rate)
 {
     sample_rate_ = sample_rate;
-
     for(int i = 0; i < 6; ++i)
     {
-        oscillator_[i].Init(sample_rate_);
+        phase_[i] = 0.0f;
     }
 }
 
 float RingModNoise::Process(float f0)
 {
-    const float ratio = f0 / (0.01f + f0);
-    const float f1a   = 200.0f / sample_rate_ * ratio;
-    const float f1b   = 7530.0f / sample_rate_ * ratio;
-    const float f2a   = 510.0f / sample_rate_ * ratio;
-    const float f2b   = 8075.0f / sample_rate_ * ratio;
-    const float f3a   = 730.0f / sample_rate_ * ratio;
-    const float f3b   = 10500.0f / sample_rate_ * ratio;
+    // Three pairs of a square and a falling saw, multiplied. Each at half amplitude.
+    static const float kFreqs[6]
+        = {200.0f, 7530.0f, 510.0f, 8075.0f, 730.0f, 10500.0f};
 
-    float out = ProcessPair(&oscillator_[0], f1a, f1b);
-    out += ProcessPair(&oscillator_[2], f2a, f2b);
-    out += ProcessPair(&oscillator_[4], f3a, f3b);
+    const float ratio = f0 / ((0.01f + f0) * sample_rate_);
 
-    return out;
-}
-
-float RingModNoise::ProcessPair(Oscillator* osc, float f1, float f2)
-{
-    osc[0].SetWaveform(Oscillator::WAVE_SQUARE);
-    osc[0].SetFreq(f1 * sample_rate_);
-    float temp_1 = osc[0].Process();
-
-    osc[1].SetWaveform(Oscillator::WAVE_SAW);
-    osc[1].SetFreq(f2 * sample_rate_);
-    float temp_2 = osc[1].Process();
-
-    return temp_1 * temp_2;
+    float out = 0.0f;
+#pragma GCC unroll 3
+    for(int i = 0; i < 6; i += 2)
+    {
+        const float saw = 0.5f - phase_[i + 1];
+        out += phase_[i] < 0.5f ? saw : -saw;
+    }
+#pragma GCC unroll 6
+    for(int i = 0; i < 6; ++i)
+    {
+        const float phase = phase_[i] + kFreqs[i] * ratio;
+        phase_[i]         = phase > 1.0f ? phase - 1.0f : phase;
+    }
+    return 0.5f * out;
 }

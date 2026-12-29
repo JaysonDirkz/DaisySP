@@ -34,7 +34,8 @@ float OscillatorBank::Process()
 {
     if(recalc_)
     {
-        recalc_ = false;
+        recalc_      = false;
+        recalc_gain_ = true;
         frequency_ *= 8.0f;
 
         // Deal with very high frequencies by shifting everything 1 or 2 octave
@@ -58,8 +59,9 @@ float OscillatorBank::Process()
         }
     }
 
-    if(recalc_gain_ || recalc_)
+    if(recalc_gain_)
     {
+        recalc_gain_ = false;
         saw_8_gain_ = (registration_[0] + 2.0f * registration_[1]) * gain_;
         saw_4_gain_
             = (registration_[2] - registration_[1] + 2.0f * registration_[3])

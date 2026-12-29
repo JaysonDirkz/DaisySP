@@ -58,8 +58,12 @@ class OnePole
         // Clip coefficient to about 100.
         freq = freq < 0.497f ? freq : 0.497f;
 
-        g_  = tanf(PI_F * freq);
-        gi_ = 1.f / (1.f + g_);
+        // tan(pi * freq) = s / c, and 1 / (1 + tan) = c / (c + s): one division for both
+        float s, c;
+        FastTanParts(freq, s, c);
+        const float r = 1.f / (c * (c + s));
+        g_            = s * (c + s) * r;
+        gi_           = c * c * r;
     }
 
     /** Set the filter mode

@@ -33,9 +33,7 @@ float Fm2::Process()
         mod_.SetFreq(lfreq_ * lratio_);
     }
 
-    float modval = mod_.Process();
-    car_.PhaseAdd(modval * idx_);
-    return car_.Process();
+    return car_.ProcessSine(mod_.ProcessSine() * idx_);
 }
 
 void Fm2::SetFrequency(float freq)

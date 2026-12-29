@@ -131,6 +131,14 @@ class Phaser
   private:
     static constexpr int kMaxPoles = 8;
     PhaserEngine         engines_[kMaxPoles];
+
+    // All engines get the same input and settings, so those that always ran together
+    // are equal: one is computed, times their number. starts_ marks the first engine of
+    // each such group; only that one is up to date. A new group starts when poles goes
+    // down, because the engines above it then stand still.
+    bool starts_[kMaxPoles];
+    bool ran_;
+    bool poles_changed_;
     float                gain_frac_;
     int                  poles_;
 };

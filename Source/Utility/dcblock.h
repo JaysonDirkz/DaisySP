@@ -27,7 +27,13 @@ class DcBlock
 
     /** performs DcBlock Process 
     */
-    float Process(float in);
+    inline float Process(float in)
+    {
+        const float out = in - input_ + (gain_ * output_);
+        output_         = out;
+        input_          = in;
+        return out;
+    }
 
   private:
     float input_, output_, gain_;

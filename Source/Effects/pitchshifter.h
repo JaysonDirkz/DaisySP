@@ -70,10 +70,10 @@ class PitchShifter
         force_recalc_ = false;
         sr_           = sr;
         mod_freq_     = 5.0f;
+        d_.Init();
         for(uint8_t i = 0; i < 2; i++)
         {
             gain_[i] = 0.0f;
-            d_[i].Init();
             phs_[i].Init(sr, 50, i == 0 ? 0 : PI_F);
         }
         del_size_ = kShiftDelaySize;
@@ -126,21 +126,16 @@ class PitchShifter
         gain_[0] = arm_sin_f32(fade1 * (float)M_PI);
         gain_[1] = arm_sin_f32(fade2 * (float)M_PI);
 #else
-        gain_[0] = sinf(fade1 * PI_F);
-        gain_[1] = sinf(fade2 * PI_F);
+        gain_[0] = FastSinTurns(fade1 * 0.5f);
+        gain_[1] = FastSinTurns(fade2 * 0.5f);
 #endif
 
         // Handle Delay Writing
-        d_[0].Write(in);
-        d_[1].Write(in);
+        d_.Write(in);
         // Modulate Delay Lines
-        // d_[0].SetDelay(mod_[0] + mod_a_amt_);
-        // d_[1].SetDelay(mod_[1] + mod_b_amt_);
-        d_[0].SetDelay(mod_[0] + slewed_mod_[0]);
-        d_[1].SetDelay(mod_[1] + slewed_mod_[1]);
         val = 0.0f;
-        val += (d_[0].Read() * gain_[0]);
-        val += (d_[1].Read() * gain_[1]);
+        val += (ReadAt(mod_[0] + slewed_mod_[0]) * gain_[0]);
+        val += (ReadAt(mod_[1] + slewed_mod_[1]) * gain_[1]);
         return val;
     }
 
@@ -152,7 +147,7 @@ class PitchShifter
         if(transpose_ != transpose || force_recalc_)
         {
             transpose_ = quantize_semitones_ ? (int32_t)transpose : transpose;
-            ratio      = pow(2.f, transpose_ / 12.f);
+            ratio      = FastExp2(transpose_ * kOneTwelfth);
             mod_freq_  = ((ratio - 1.0f) * sr_) / del_size_;
             phs_[0].SetFreq(mod_freq_);
             phs_[1].SetFreq(mod_freq_);
@@ -181,7 +176,13 @@ class PitchShifter
     0.050 * SR = 2400 samples (at 48kHz) */
     static constexpr size_t                   kShiftDelaySize = 16384;
     typedef DelayLine<float, kShiftDelaySize> ShiftDelay;
-    ShiftDelay                                d_[2];
+    ShiftDelay                                d_; // both heads read the same input
+
+    inline float ReadAt(float delay)
+    {
+        d_.SetDelay(delay);
+        return d_.Read();
+    }
     float                                     pitch_shift_, mod_freq_;
     uint32_t                                  del_size_;
     /** lfo stuff */

@@ -64,15 +64,12 @@ class HarmonicOscillator
         if(recalc_)
         {
             recalc_ = false;
+            float f = frequency_ * static_cast<float>(first_harmonic_index_);
             for(int i = 0; i < num_harmonics; ++i)
             {
-                float f = frequency_
-                          * static_cast<float>(first_harmonic_index_ + i);
-                if(f >= 0.5f)
-                {
-                    f = 0.5f;
-                }
-                amplitude_[i] = newamplitude_[i] * (1.0f - f * 2.0f);
+                amplitude_[i]
+                    = newamplitude_[i] * (1.0f - 2.0f * fmin(f, 0.5f));
+                f += frequency_;
             }
         }
 
@@ -81,7 +78,7 @@ class HarmonicOscillator
         {
             phase_ -= 1.0f;
         }
-        const float two_x = 2.0f * sinf(phase_ * TWOPI_F);
+        const float two_x = 2.0f * FastSinTurns(phase_);
         float       previous, current;
         if(first_harmonic_index_ == 1)
         {
@@ -91,8 +88,8 @@ class HarmonicOscillator
         else
         {
             const float k = first_harmonic_index_;
-            previous      = sinf((phase_ * (k - 1.0f) + 0.25f) * TWOPI_F);
-            current       = sinf((phase_ * k) * TWOPI_F);
+            previous      = FastSinTurns(phase_ * (k - 1.0f) + 0.25f);
+            current       = FastSinTurns(phase_ * k);
         }
 
         float sum = 0.0f;
@@ -152,7 +149,7 @@ class HarmonicOscillator
         {
             return;
         }
-        recalc_            = cmp(amplitude_[idx], amp) || recalc_;
+        recalc_            = cmp(newamplitude_[idx], amp) || recalc_;
         newamplitude_[idx] = amp;
     }
 

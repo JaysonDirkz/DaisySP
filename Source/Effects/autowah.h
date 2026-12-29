@@ -53,7 +53,7 @@ class Autowah
 
   private:
     float sampling_freq_, const1_, const2_, const4_, wah_, level_, wet_dry_,
-        rec0_[3], rec1_[2], rec2_[2], rec3_[2], rec4_[2], rec5_[2];
+        peak_, env_, a1_, a2_, b0_, y1_, y2_;
 };
 } // namespace daisysp
 #endif

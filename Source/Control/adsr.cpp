@@ -1,4 +1,5 @@
 #include "adsr.h"
+#include "Utility/dsp.h"
 #include <math.h>
 
 using namespace daisysp;
@@ -56,11 +57,15 @@ void Adsr::SetAttackTime(float timeInS, float shape)
         attackShape_ = shape;
         if(timeInS > 0.f)
         {
-            float x         = shape;
-            float target    = 9.f * powf(x, 10.f) + 0.3f * x + 1.01f;
-            attackTarget_   = target;
-            float logTarget = logf(1.f - (1.f / target)); // -1 for decay
-            attackD0_       = 1.f - expf(logTarget / (timeInS * sample_rate_));
+            // log(1 - 1 / target); the usual shape 0 has a target of 1.01
+            float logTarget = -4.61512052f;
+            attackTarget_   = 1.01f;
+            if(shape != 0.f)
+            {
+                attackTarget_ = 9.f * powf(shape, 10.f) + 0.3f * shape + 1.01f;
+                logTarget     = logf(1.f - (1.f / attackTarget_));
+            }
+            attackD0_ = FastOneMinusExpNeg(-logTarget / (timeInS * sample_rate_));
         }
         else
             attackD0_ = 1.f; // instant change
@@ -83,8 +88,7 @@ void Adsr::SetTimeConstant(float timeInS, float& time, float& coeff)
         time = timeInS;
         if(time > 0.f)
         {
-            const float target = logf(1. / M_E);
-            coeff              = 1.f - expf(target / (time * sample_rate_));
+            coeff = FastOneMinusExpNeg(1.f / (time * sample_rate_));
         }
         else
             coeff = 1.f; // instant change

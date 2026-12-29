@@ -85,6 +85,12 @@ class SyntheticSnareDrum
 
     float sample_rate_;
 
+    // Everything that only depends on the settings, computed when one of them changes.
+    void  Update();
+    bool  dirty_;
+    float drum_decay_, snare_decay_, fm_decay_, drum_level_, snare_level_,
+        reset_noise_amount_;
+
     bool  trig_;
     bool  sustain_;
     float accent_, f0_, fm_amount_, decay_, snappy_;
@@ -93,7 +99,7 @@ class SyntheticSnareDrum
     float drum_amplitude_;
     float snare_amplitude_;
     float fm_;
-    float sustain_gain_;
+    bool  even_;
     int   hold_counter_;
 
     Svf drum_lp_;

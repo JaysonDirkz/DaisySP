@@ -90,7 +90,13 @@ class ModalVoice
     float density_, accent_;
     float aux_;
 
-    ResonatorSvf<1> excitation_filter_;
+    // Low pass filter for the excitation; its coefficients and the settings of the
+    // resonator are computed when a setting changes.
+    void  Update();
+    bool  dirty_;
+    float cutoff_, g_, h_, r_plus_g_, attenuation_, dust_gain_;
+    float state_1_, state_2_;
+
     Resonator       resonator_;
     Dust            dust_;
 };

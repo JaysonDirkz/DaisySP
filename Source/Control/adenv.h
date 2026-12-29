@@ -9,6 +9,7 @@ https://opensource.org/licenses/MIT.
 #pragma once
 #ifndef ADENV_H
 #define ADENV_H
+#include <math.h>
 #include <stdint.h>
 #ifdef __cplusplus
 
@@ -63,11 +64,20 @@ class AdEnv
     /** Starts or retriggers the envelope.*/
     inline void Trigger() { trigger_ = 1; }
     /** Sets the length of time (in seconds) for a specific segment. */
-    inline void SetTime(uint8_t seg, float time) { segment_time_[seg] = time; }
+    inline void SetTime(uint8_t seg, float time)
+    {
+        segment_time_[seg] = time;
+        dirty_             = true;
+    }
     /** Sets the amount of curve applied. A positve value will create a log
         curve. Input range: -100 to 100.  (or more)
     */
-    inline void SetCurve(float scalar) { curve_scalar_ = scalar; }
+    inline void SetCurve(float scalar)
+    {
+        // a curve this small is a straight line, and would only divide by almost zero
+        curve_scalar_ = fabsf(scalar) < 1e-3f ? 0.0f : scalar;
+        dirty_        = true;
+    }
     /** Sets the minimum value of the envelope output.
         Input range: -FLTmax_, to FLTmax_
     */
@@ -93,6 +103,8 @@ class AdEnv
     float    c_inc_, curve_x_, retrig_val_;
     uint32_t phase_;
     uint8_t  trigger_;
+    bool     dirty_; // c_inc_, curve_inc_ and beg_ have to be computed again
+    float    curve_inc_, beg_;
 };
 
 } // namespace daisysp

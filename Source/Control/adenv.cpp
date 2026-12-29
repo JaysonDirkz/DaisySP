@@ -52,6 +52,10 @@ void AdEnv::Init(float sample_rate)
 {
     sample_rate_     = sample_rate;
     current_segment_ = ADENV_SEG_IDLE;
+    prev_segment_    = ADENV_SEG_IDLE;
+    trigger_         = 0;
+    curve_x_ = curve_inc_ = c_inc_ = beg_ = retrig_val_ = 0.0f;
+    dirty_                                = true;
     curve_scalar_    = 0.0f; // full linear
     phase_           = 0;
     min_             = 0.0f;
@@ -65,10 +69,7 @@ void AdEnv::Init(float sample_rate)
 
 float AdEnv::Process()
 {
-    uint32_t time_samps;
-    float    val, out, end, beg, inc;
-
-    // Handle Retriggering
+    float val, out;
     if(trigger_)
     {
         trigger_         = 0;
@@ -76,26 +77,7 @@ float AdEnv::Process()
         phase_           = 0;
         curve_x_         = 0.0f;
         retrig_val_      = output_;
-    }
-
-    time_samps = (uint32_t)(segment_time_[current_segment_] * sample_rate_);
-
-    // Fixed for now, but we could always make this a more flexible multi-segment envelope
-    switch(current_segment_)
-    {
-        case ADENV_SEG_ATTACK:
-            beg = retrig_val_;
-            end = 1.0f;
-            break;
-        case ADENV_SEG_DECAY:
-            beg = 1.0f;
-            end = 0.0f;
-            break;
-        case ADENV_SEG_IDLE:
-        default:
-            beg = 0;
-            end = 0;
-            break;
+        dirty_           = true;
     }
 
     if(prev_segment_ != current_segment_)
@@ -103,39 +85,61 @@ float AdEnv::Process()
         //Reset at segment beginning
         curve_x_ = 0;
         phase_   = 0;
+        dirty_   = true;
     }
 
-    //recalculate increment value
-    if(curve_scalar_ == 0.0f)
+    // The increments stay the same during a segment.
+    if(dirty_)
     {
-        c_inc_ = (end - beg) / time_samps;
-    }
-    else
-    {
-        c_inc_ = (end - beg) / (1.0f - EXPF(curve_scalar_));
-    }
+        dirty_ = false;
 
-    if(c_inc_ >= 0.0f)
-    {
-        c_inc_ = std::max(c_inc_, std::numeric_limits<float>::epsilon());
-    }
-    else
-    {
-        c_inc_ = std::min(c_inc_, -std::numeric_limits<float>::epsilon());
+        const uint32_t time_samps
+            = std::max<uint32_t>(
+                (uint32_t)(segment_time_[current_segment_] * sample_rate_), 1);
+
+        float end = 0.0f;
+        beg_      = 0.0f;
+        switch(current_segment_)
+        {
+            case ADENV_SEG_ATTACK:
+                beg_ = retrig_val_;
+                end  = 1.0f;
+                break;
+            case ADENV_SEG_DECAY: beg_ = 1.0f; break;
+            case ADENV_SEG_IDLE:
+            default: break;
+        }
+
+        if(curve_scalar_ == 0.0f)
+        {
+            c_inc_ = (end - beg_) / time_samps;
+        }
+        else
+        {
+            c_inc_     = (end - beg_) / (1.0f - EXPF(curve_scalar_));
+            curve_inc_ = curve_scalar_ / time_samps;
+        }
+        if(c_inc_ >= 0.0f)
+        {
+            c_inc_ = std::max(c_inc_, std::numeric_limits<float>::epsilon());
+        }
+        else
+        {
+            c_inc_ = std::min(c_inc_, -std::numeric_limits<float>::epsilon());
+        }
     }
 
     // update output
     val = output_;
-    inc = c_inc_;
     out = val;
     if(curve_scalar_ == 0.0f)
     {
-        val += inc;
+        val += c_inc_;
     }
     else
     {
-        curve_x_ += (curve_scalar_ / time_samps);
-        val = beg + inc * (1.0f - EXPF(curve_x_));
+        curve_x_ += curve_inc_;
+        val = beg_ + c_inc_ * (1.0f - EXPF(curve_x_));
         if(val != val)
             val = 0.0f; // NaN check
     }

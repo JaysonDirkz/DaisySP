@@ -96,6 +96,10 @@ class StringVoice
     Svf    excitation_filter_;
     String string_;
     size_t remaining_noise_samples_;
+
+    // Only depend on the settings; computed when one of them changes.
+    bool  dirty_;
+    float bright_, dust_gain_;
 };
 } // namespace daisysp
 #endif

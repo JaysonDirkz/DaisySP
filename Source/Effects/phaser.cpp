@@ -10,6 +10,7 @@ void PhaserEngine::Init(float sample_rate)
     sample_rate_ = sample_rate;
 
     del_.Init();
+    lfo_freq_ = 0.f;
     lfo_amp_  = 0.f;
     feedback_ = .2f;
     SetFreq(200.f);
@@ -84,55 +85,80 @@ void Phaser::Init(float sample_rate)
         engines_[i].Init(sample_rate);
     }
 
-    poles_     = 4;
+    for(int i = 0; i < kMaxPoles; i++)
+    {
+        starts_[i] = i == 0;
+    }
+    ran_           = false;
+    poles_changed_ = true;
+    poles_         = 4;
     gain_frac_ = .5f;
 }
 
 float Phaser::Process(float in)
 {
-    float sig = 0.f;
-
-    for(int i = 0; i < poles_; i++)
+    if(poles_changed_)
     {
-        sig += engines_[i].Process(in);
+        // Engines from here on stop, the ones before go on: they are no longer equal.
+        poles_changed_ = false;
+        if(poles_ < kMaxPoles && !starts_[poles_])
+        {
+            int first = poles_;
+            while(!starts_[first])
+                --first;
+            if(ran_)
+                engines_[poles_] = engines_[first];
+            starts_[poles_] = true;
+        }
     }
+    ran_ = true;
 
+    float sig = 0.f;
+    for(int i = 0; i < poles_;)
+    {
+        int next = i + 1;
+        while(next < poles_ && !starts_[next])
+            ++next;
+        sig += engines_[i].Process(in) * static_cast<float>(next - i);
+        i = next;
+    }
     return sig;
 }
 
 void Phaser::SetPoles(int poles)
 {
-    poles_ = DSY_CLAMP(poles, 1, 8);
+    poles = DSY_CLAMP(poles, 1, 8);
+    if(poles != poles_)
+    {
+        poles_         = poles;
+        poles_changed_ = true;
+    }
 }
 
 void Phaser::SetLfoDepth(float depth)
 {
     for(int i = 0; i < kMaxPoles; i++)
-    {
-        engines_[i].SetLfoDepth(depth);
-    }
+        if(starts_[i] || !ran_)
+            engines_[i].SetLfoDepth(depth);
 }
 
 void Phaser::SetLfoFreq(float lfo_freq)
 {
     for(int i = 0; i < kMaxPoles; i++)
-    {
-        engines_[i].SetLfoFreq(lfo_freq);
-    }
+        if(starts_[i] || !ran_)
+            engines_[i].SetLfoFreq(lfo_freq);
 }
 
 void Phaser::SetFreq(float ap_freq)
 {
     for(int i = 0; i < kMaxPoles; i++)
-    {
-        engines_[i].SetFreq(ap_freq);
-    }
+        if(starts_[i] || !ran_)
+            engines_[i].SetFreq(ap_freq);
 }
 
 void Phaser::SetFeedback(float feedback)
 {
     for(int i = 0; i < kMaxPoles; i++)
-    {
-        engines_[i].SetFeedback(feedback);
-    }
+        if(starts_[i] || !ran_)
+            engines_[i].SetFeedback(feedback);
 }
