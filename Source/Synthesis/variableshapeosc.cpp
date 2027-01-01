@@ -1,5 +1,6 @@
 #include "dsp.h"
 #include "variableshapeosc.h"
+#include <float.h>
 #include <math.h>
 
 using namespace daisysp;
@@ -160,7 +161,10 @@ void VariableShapeOscillator::SetSync(bool enable_sync)
 
 void VariableShapeOscillator::SetSyncFreq(float frequency)
 {
-    frequency        = frequency / sample_rate_;
+    frequency = frequency / sample_rate_;
+    // NaN or -inf would end up in the phase for good, and a NaN phase never
+    // leaves the loop in Process().
+    frequency        = frequency >= -FLT_MAX ? frequency : 0.0f;
     pw_              = frequency >= .25f ? .5f : pw_;
     frequency        = frequency >= .25f ? .25f : frequency;
     slave_frequency_ = frequency;

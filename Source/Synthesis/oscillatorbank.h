@@ -72,7 +72,8 @@ class OscillatorBank
     float registration_[7];
     float unshifted_registration_[7];
 
-    float frequency_;
+    float target_frequency_; // as set, in cycles per sample
+    float frequency_;        // phase increment: 8x that, octave shift included
     float saw_8_gain_;
     float saw_4_gain_;
     float saw_2_gain_;

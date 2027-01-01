@@ -12,11 +12,12 @@ void OscillatorBank::Init(float sample_rate)
     next_sample_ = 0.0f;
     segment_     = 0.0f;
 
-    frequency_  = 0.f;
-    saw_8_gain_ = 0.0f;
-    saw_4_gain_ = 0.0f;
-    saw_2_gain_ = 0.0f;
-    saw_1_gain_ = 0.0f;
+    target_frequency_ = 0.f;
+    frequency_        = 0.f;
+    saw_8_gain_       = 0.0f;
+    saw_4_gain_       = 0.0f;
+    saw_2_gain_       = 0.0f;
+    saw_1_gain_       = 0.0f;
 
     recalc_ = recalc_gain_ = true;
     SetGain(1.f);
@@ -36,7 +37,7 @@ float OscillatorBank::Process()
     {
         recalc_      = false;
         recalc_gain_ = true;
-        frequency_ *= 8.0f;
+        frequency_   = target_frequency_ * 8.0f;
 
         // Deal with very high frequencies by shifting everything 1 or 2 octave
         // down: Instead of playing the 1st harmonic of a 8kHz wave, we play the
@@ -115,10 +116,14 @@ float OscillatorBank::Process()
 
 void OscillatorBank::SetFreq(float freq)
 {
-    freq       = freq / sample_rate_;
-    freq       = freq > 0.5f ? 0.5f : freq;
-    recalc_    = cmp(freq, frequency_) || recalc_;
-    frequency_ = freq;
+    freq = freq / sample_rate_;
+    freq = freq > 0.5f ? 0.5f : freq;
+    // Not frequency_: that one is scaled, and only Process() may do that.
+    if(fabsf(freq - target_frequency_) > 0.0f)
+    {
+        target_frequency_ = freq;
+        recalc_           = true;
+    }
 }
 
 void OscillatorBank::SetAmplitudes(const float* amplitudes)
